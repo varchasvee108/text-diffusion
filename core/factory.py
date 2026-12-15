@@ -1,104 +1,78 @@
+from __future__ import annotations
+
+from pathlib import Path
+
 import torch
-from torch.optim import AdamW
-from transformers import AutoTokenizer, get_scheduler  # type: ignore
 
 from core.config import Config
-from diffusion.diffusion import Diffusion
-from model.model import DiffusionModel
-from trainer.trainer import Trainer
-from data.dataloader import build_dataloader
-import torch.nn as nn
-
-
-def get_device():
-    if torch.cuda.is_available():
-        device = torch.device("cuda")
-    else:
-        device = torch.device("cpu")
-    return device
+from core.utils import configure_backends, count_parameters, get_device, seed_everything
+from core.vocab import Vocab
+from diffusion import DiffusionProcess, build_diffusion
+from model.model import DiffusionTransformer
 
 
 def build_tokenizer(config: Config):
-    tokenizer = AutoTokenizer.from_pretrained(config.data.tokenizer)
-    tokenizer.add_special_tokens({"pad_token": "[PAD]"})
+    from transformers import AutoTokenizer
 
-    return tokenizer
+    return AutoTokenizer.from_pretrained(config.data.tokenizer)
 
 
-def build_scheduler(config: Config, optimizer):
-    return get_scheduler(
-        name=config.training.scheduler,
-        optimizer=optimizer,
-        num_warmup_steps=config.training.warmup_steps
-        // config.training.grad_accum_steps,
-        num_training_steps=config.training.max_steps
-        // config.training.grad_accum_steps,
+def build_model(config: Config, vocab: Vocab) -> DiffusionTransformer:
+    embed_dim = config.diffusion.embed_dim if config.diffusion.kind == "flow" else None
+    return DiffusionTransformer(
+        config.model,
+        vocab_size=vocab.padded_size,
+        max_len=config.data.block_size,
+        embed_dim=embed_dim,
     )
-
-
-def build_optimizer(config, model):
-
-    decay_params = []
-    no_decay_params = []
-
-    for module_name, module in model.named_modules():
-        for param_name, param in module.named_parameters(recurse=False):
-            if not param.requires_grad:
-                continue
-
-            if isinstance(module, (nn.LayerNorm, nn.Embedding)):
-                no_decay_params.append(param)
-            elif param_name.endswith("bias"):
-                no_decay_params.append(param)
-            else:
-                decay_params.append(param)
-
-    optim_groups = [
-        {"params": decay_params, "weight_decay": config.training.weight_decay},
-        {"params": no_decay_params, "weight_decay": 0.0},
-    ]
-
-    return AdamW(
-        optim_groups,
-        lr=config.training.lr,
-        betas=config.training.betas,
-    )
-
-
-def build_model(config: Config, tokenizer, device):
-    config = config.model_copy(deep=True)
-    config.data.vocab_size = len(tokenizer)
-
-    model = DiffusionModel(config).to(device)
-
-    return model
-
-
-def build_diffusion(config: Config, device):
-    return Diffusion(config, device)
 
 
 def build_trainer(config: Config):
+    from data.dataloader import build_dataloaders
+    from trainer.trainer import Trainer
+
+    configure_backends()
+    seed_everything(config.project.seed)
     device = get_device()
 
     tokenizer = build_tokenizer(config)
-    train_dataloader, val_dataloader = build_dataloader(config, tokenizer=tokenizer)
+    vocab = Vocab.from_tokenizer(tokenizer)
+    train_loader, val_loader = build_dataloaders(config, tokenizer)
 
-    model = build_model(config, tokenizer, device)
-    diffusion = build_diffusion(config, device)
+    model = build_model(config, vocab).to(device)
+    print(f"[model] {count_parameters(model) / 1e6:.1f}M parameters | diffusion={config.diffusion.kind} | device={device}")
 
-    optimizer = build_optimizer(config, model)
-    scheduler = build_scheduler(config, optimizer)
-
-    trainer = Trainer(
+    return Trainer(
         config=config,
         model=model,
-        diffusion=diffusion,
-        optimizer=optimizer,
-        scheduler=scheduler,
-        train_dataloader=train_dataloader,
-        val_dataloader=val_dataloader,
+        diffusion=build_diffusion(config.diffusion, vocab),
         tokenizer=tokenizer,
+        vocab=vocab,
+        train_loader=train_loader,
+        val_loader=val_loader,
         device=device,
     )
-    return trainer
+
+
+def load_for_inference(
+    checkpoint: str | Path, device: torch.device | None = None, use_ema: bool = True
+) -> tuple[Config, DiffusionTransformer, DiffusionProcess, object, Vocab]:
+    configure_backends()
+    device = device or get_device()
+    ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    config = Config.model_validate(ckpt["config"])
+    tokenizer = build_tokenizer(config)
+    vocab = Vocab.from_tokenizer(tokenizer)
+    if vocab.to_dict() != ckpt["vocab"]:
+        raise ValueError(f"Tokenizer mismatch: checkpoint {ckpt['vocab']} vs current {vocab.to_dict()}")
+
+    model = build_model(config, vocab)
+    model.load_state_dict(ckpt["model"])
+    if use_ema and "ema" in ckpt:
+        params = dict(model.named_parameters())
+        with torch.no_grad():
+            for name, value in ckpt["ema"]["shadow"].items():
+                params[name].copy_(value)
+    model.to(device).eval()
+    print(f"[load] {checkpoint} @ step {ckpt['step']} ({'EMA' if use_ema else 'raw'} weights)")
+    return config, model, build_diffusion(config.diffusion, vocab), tokenizer, vocab
