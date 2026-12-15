@@ -1,16 +1,30 @@
 [project]
 name = "text-diffusion"
-version = "0.1.0"
-description = "Text Diffusion Model"
-requires-python = ">=3.11, <3.12"
+version = "0.3.0"
+description = "Flow matching and masked diffusion language models"
+requires-python = ">=3.11"
 dependencies = [
-    "torch",
-    "pydantic",
-    "tqdm",
-    "matplotlib",
+    "torch>=2.3",
+    "transformers",
+    "datasets",
+    "pydantic>=2",
     "numpy",
+    "tqdm",
+    "pillow",
+    "matplotlib",
+    "wandb",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["core*", "data*", "diffusion*", "model*", "trainer*"]
