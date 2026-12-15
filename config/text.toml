@@ -1,0 +1,48 @@
+[project]
+name = "text-flow-custom"
+seed = 1008
+checkpoint_dir = "checkpoints/custom"
+output_dir = "outputs/custom"
+
+[data]
+train_files = ["data/raw/*.txt"]
+val_files = []
+sample_by = "paragraph"
+val_fraction = 0.02
+text_field = "text"
+tokenizer = "gpt2"
+cache_dir = "data/cache"
+block_size = 256
+packing = false
+num_workers = 2
+
+[model]
+d_model = 512
+n_layers = 8
+n_heads = 8
+dropout = 0.1
+
+[diffusion]
+kind = "flow"
+embed_dim = 128
+time_shift = 3.0
+self_condition = true
+sampler = "euler"
+sampling_steps = 200
+
+[training]
+micro_batch_size = 16
+grad_accum_steps = 4
+max_steps = 20000
+lr = 3e-4
+warmup_steps = 500
+precision = "auto"
+compile = true
+eval_interval = 1000
+eval_batches = 20
+sample_interval = 2000
+save_interval = 500
+
+[logging]
+wandb = false
+wandb_project = "text-diffusion"

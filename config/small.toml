@@ -1,0 +1,44 @@
+[project]
+name = "text-flow-small"
+seed = 1008
+checkpoint_dir = "checkpoints/flow-small"
+output_dir = "outputs/flow-small"
+
+[data]
+dataset = "roneneldan/TinyStories"
+fix_mojibake = true
+tokenizer = "gpt2"
+block_size = 256
+packing = false
+num_workers = 4
+
+[model]
+d_model = 512
+n_layers = 8
+n_heads = 8
+dropout = 0.0
+
+[diffusion]
+kind = "flow"
+embed_dim = 128
+time_shift = 3.0
+self_condition = true
+sampler = "euler"
+sampling_steps = 200
+
+[training]
+micro_batch_size = 16
+grad_accum_steps = 4
+max_steps = 40000
+lr = 5e-4
+warmup_steps = 1000
+weight_decay = 0.1
+precision = "auto"
+compile = true
+eval_interval = 2000
+sample_interval = 4000
+save_interval = 1000
+
+[logging]
+wandb = true
+wandb_project = "text-diffusion"

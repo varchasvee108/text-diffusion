@@ -1,38 +1,62 @@
 [project]
-name= 'Text_diffusion'
+name = "text-flow"
 seed = 1008
+checkpoint_dir = "checkpoints/flow"
+output_dir = "outputs/flow"
 
 [data]
-dataset = 'wikitext'
-batch_size = 8
+dataset = "roneneldan/TinyStories"
+train_split = "train"
+val_split = "validation"
+text_field = "text"
+fix_mojibake = true
+tokenizer = "gpt2"
+cache_dir = "data/cache"
 block_size = 256
-tokenizer= 'gpt2'
-
+packing = false
+num_workers = 4
+num_proc = 8
 
 [model]
-n_embd = 128
-hidden_dim = 256
-num_layers = 6
-num_heads = 4
-time_embd = 128
-dropout = 0.1
-
-[training]
-lr = 1e-4
-max_steps = 150000
-betas =[0.9, 0.95]
-grad_clip = 1.0
-weight_decay = 0.001
-warmup_steps = 1000
-eval_interval = 500
-save_interval=500
-scheduler = 'cosine_with_restarts'
-grad_accum_steps= 4
+d_model = 768
+n_layers = 12
+n_heads = 12
+mlp_ratio = 4.0
+dropout = 0.0
+tie_embeddings = true
+gradient_checkpointing = false
 
 [diffusion]
-timesteps = 100
-beta_schedule = 'linear'
-beta_start = 0.0001
-beta_end = 0.01
+kind = "flow"
+t_eps = 1e-3
+embed_dim = 128
+time_shift = 3.0
+self_condition = true
+sampler = "euler"
+sampling_steps = 200
+temperature = 1.0
+top_p = 1.0
 
+[training]
+micro_batch_size = 32
+grad_accum_steps = 2
+max_steps = 80000
+lr = 3e-4
+min_lr_ratio = 0.1
+warmup_steps = 2000
+betas = [0.9, 0.95]
+weight_decay = 0.1
+grad_clip = 1.0
+ema_decay = 0.9999
+precision = "auto"
+compile = true
+log_interval = 50
+eval_interval = 2000
+eval_batches = 50
+sample_interval = 5000
+num_samples = 4
+save_interval = 1000
 
+[logging]
+wandb = true
+wandb_project = "text-diffusion"

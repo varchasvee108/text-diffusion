@@ -1,0 +1,37 @@
+[project]
+name = "text-masked"
+seed = 1008
+checkpoint_dir = "checkpoints/masked"
+output_dir = "outputs/masked"
+
+[data]
+dataset = "roneneldan/TinyStories"
+fix_mojibake = true
+tokenizer = "gpt2"
+block_size = 256
+packing = false
+num_workers = 4
+
+[model]
+d_model = 768
+n_layers = 12
+n_heads = 12
+
+[diffusion]
+kind = "masked"
+sampler = "confidence"
+sampling_steps = 256
+block_length = 32
+temperature = 0.9
+top_p = 0.95
+
+[training]
+micro_batch_size = 32
+grad_accum_steps = 2
+max_steps = 80000
+lr = 3e-4
+warmup_steps = 2000
+
+[logging]
+wandb = true
+wandb_project = "text-diffusion"
