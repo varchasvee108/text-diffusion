@@ -251,17 +251,27 @@ class Visuals:
         stats = defaultdict(list)
         for name, block, how in runs:
             seed_everything(self.args.seed)
-            with autocast_ctx(device, amp):
-                out = diffusion.sample(
-                    model, batch_size=self.args.order_samples, length=ckpt_cfg.data.block_size,
-                    steps=d.sampling_steps, temperature=d.temperature, top_p=d.top_p, sampler="confidence",
-                    record=True, block_length=block, fill_after_eos=not ckpt_cfg.data.packing,
-                )
-            steps = reveal_steps(out.trajectory, vocab.mask_id)
-            lengths = [content_length(seq, vocab) for seq in out.tokens]
+            all_tokens, all_steps = [], []
+            remaining = self.args.order_samples
+            while remaining > 0:
+                bs = min(self.args.batch_size, remaining)
+                with autocast_ctx(device, amp):
+                    out = diffusion.sample(
+                        model, batch_size=bs, length=ckpt_cfg.data.block_size,
+                        steps=d.sampling_steps, temperature=d.temperature, top_p=d.top_p, sampler="confidence",
+                        record=True, block_length=block, fill_after_eos=not ckpt_cfg.data.packing,
+                    )
+                all_tokens.append(out.tokens)
+                all_steps.append(reveal_steps(out.trajectory, vocab.mask_id))
+                remaining -= bs
+                del out
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+            tokens, steps = torch.cat(all_tokens), torch.cat(all_steps)
+            lengths = [content_length(seq, vocab) for seq in tokens]
             target = min(170, max(lengths))
             pick = next(i for i, n in enumerate(lengths) if n >= target)
-            self.render_order(out.tokens[pick], steps[pick], lengths[pick], tokenizer, name,
+            self.render_order(tokens[pick], steps[pick], lengths[pick], tokenizer, name,
                               f"confidence sampler · {d.sampling_steps} steps · {how}")
             if block is None:
                 for b, n in enumerate(lengths):
@@ -270,7 +280,7 @@ class Visuals:
                     s = steps[b, :n].float()
                     rel = ((s - s.min()) / (s.max() - s.min()).clamp_min(1)).tolist()
                     for i in range(n):
-                        stats[tokenizer.decode([int(out.tokens[b, i])])].append(rel[i])
+                        stats[tokenizer.decode([int(tokens[b, i])])].append(rel[i])
         self.order_tokens(stats)
 
     def render_order(self, tokens, steps, n, tokenizer, name: str, subtitle: str, width: int = 1080) -> None:
