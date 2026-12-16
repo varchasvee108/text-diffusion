@@ -100,6 +100,28 @@ dominate memory. Lower `training.micro_batch_size` and raise `grad_accum_steps` 
 - `scripts.infer` rebuilds everything from the checkpoint (config and EMA weights are stored
   inside it). Options: `--prompt`, `--steps`, `--temperature`, `--top-p`, `--length`, `--raw`.
 
+## Visuals
+
+`scripts.visualize` turns a finished run into dark-theme images (1080 x 1350 by default) in
+`<output_dir>/visuals/`:
+
+| Command | Output |
+|---|---|
+| `curves` | `training_curves.png`: train/val loss and the LR schedule from `metrics.jsonl` |
+| `progress` | `progress.png`: a sample from evenly spaced checkpoints |
+| `noise` | `noise_recovery.png`: exact and top-5 recovery of held-out stories at 5-95% masked |
+| `order` | `order_blocks.png`, `order_global.png`, `order_tokens.png`: which tokens get written first |
+| `samplers` | `samplers.png`, `samplers.md`: repetition vs GPT-2 perplexity across sampler settings |
+| `all` | everything above |
+
+```bash
+python -m scripts.visualize all --config config/masked.toml
+python -m scripts.visualize samplers --config config/masked.toml --grid confidence:0.8:0.9:32 ancestral:1.0:0.95
+```
+
+It takes the same `section.key=value` overrides as `scripts.train`, plus `--size square|wide` and
+`--samples-dir` for sample folders from earlier runs.
+
 ## Project structure
 
 - `config/`: TOML configs.
@@ -108,5 +130,5 @@ dominate memory. Lower `training.micro_batch_size` and raise `grad_accum_steps` 
 - `diffusion/`: `flow.py` (flow matching) and `masked.py` (masked diffusion).
 - `model/`: Diffusion Transformer (adaLN-Zero time conditioning, RoPE, QK-norm, SwiGLU, SDPA).
 - `trainer/`: training loop and EMA.
-- `scripts/`: `prepare_data`, `train`, `infer`.
+- `scripts/`: `prepare_data`, `train`, `infer`, `benchmark`, `visualize`.
 - `tests/`: fast CPU tests (`make test`).

@@ -202,3 +202,17 @@ def test_config_overrides():
 @pytest.mark.parametrize("path", ["config/config.toml", "config/small.toml", "config/masked.toml", "config/text.toml"])
 def test_shipped_configs_load(path):
     Config.load(path)
+
+
+def test_visualize_helpers(tmp_path):
+    from scripts.visualize import parse_setting, read_sample_files, repeated_ngram_rate, reveal_steps
+
+    assert repeated_ngram_rate("a b c d e f") == 0.0
+    assert repeated_ngram_rate("a b c d a b c d a b c d") > 0.5
+    traj = [torch.tensor([[9, 9, 9]]), torch.tensor([[9, 4, 9]]), torch.tensor([[5, 4, 9]]), torch.tensor([[5, 4, 6]])]
+    assert reveal_steps(traj, mask_id=9).tolist() == [[2, 1, 3]]
+    s = parse_setting("confidence:0.8:0.9:0")
+    assert (s["sampler"], s["temperature"], s["top_p"], s["block_length"]) == ("confidence", 0.8, 0.9, 0)
+    assert parse_setting("ancestral")["block_length"] == 0
+    (tmp_path / "step_0005000.md").write_text("# Samples @ step 5000\n\nOne two\nthree.\n\nNext.\n\n---\n\nother\n")
+    assert read_sample_files([tmp_path]) == {5000: ["One two three.", "Next."]}
