@@ -110,7 +110,7 @@ dominate memory. Lower `training.micro_batch_size` and raise `grad_accum_steps` 
 | `curves` | `training_curves.png`: train/val loss and the LR schedule from `metrics.jsonl` |
 | `progress` | `progress.png`: a sample from evenly spaced checkpoints |
 | `noise` | `noise_recovery.png`: exact and top-5 recovery of held-out stories at 5-95% masked |
-| `order` | `order_blocks.png`, `order_global.png`, `order_tokens.png`: which tokens get written first |
+| `order` | `order_blocks.png`, `order_global.png` (skipped if it collapses), `order_tokens.png`: which tokens get written first |
 | `samplers` | `samplers.png`, `samplers.md`: repetition vs GPT-2 perplexity across sampler settings |
 | `all` | everything above |
 

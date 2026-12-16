@@ -249,6 +249,7 @@ class Visuals:
         runs.append(("order_global.png", None, "whole sequence at once"))
 
         stats = defaultdict(list)
+        stats_block = None
         for name, block, how in runs:
             seed_everything(self.args.seed)
             all_tokens, all_steps = [], []
@@ -269,26 +270,31 @@ class Visuals:
                     torch.cuda.empty_cache()
             tokens, steps = torch.cat(all_tokens), torch.cat(all_steps)
             lengths = [content_length(seq, vocab) for seq in tokens]
+            empty = sum(n < 2 for n in lengths)
+            if empty:
+                print(f"[viz] {name}: {empty}/{len(lengths)} samples collapsed to end-of-text ({how})")
+            if max(lengths) < 2:
+                print(f"[viz] skip {name}: every sample is empty")
+                continue
             target = min(170, max(lengths))
             pick = next(i for i, n in enumerate(lengths) if n >= target)
             self.render_order(tokens[pick], steps[pick], lengths[pick], tokenizer, name,
                               f"confidence sampler · {d.sampling_steps} steps · {how}")
-            if block is None:
+            if stats_block is None or stats_block == block:
+                stats_block = block
                 for b, n in enumerate(lengths):
                     if n < 2:
                         continue
-                    s = steps[b, :n].float()
-                    rel = ((s - s.min()) / (s.max() - s.min()).clamp_min(1)).tolist()
+                    rel = relative_order(steps[b], n, block)
                     for i in range(n):
                         stats[tokenizer.decode([int(tokens[b, i])])].append(rel[i])
-        self.order_tokens(stats)
+        self.order_tokens(stats, "within each block" if stats_block else "across the whole story")
 
     def render_order(self, tokens, steps, n, tokenizer, name: str, subtitle: str, width: int = 1080) -> None:
         from PIL import Image, ImageDraw
 
         cmap = LinearSegmentedColormap.from_list("order", ORDER_RAMP)
-        s = steps[:n].float()
-        rel = ((s - s.min()) / (s.max() - s.min()).clamp_min(1)).tolist()
+        rel = relative_order(steps, n, None)
         mono, title_font = pil_font(24), pil_font(36, "DejaVu Sans", bold=True)
         sub_font, small = pil_font(21, "DejaVu Sans"), pil_font(18, "DejaVu Sans")
         char_w, line_h, pad = mono.getlength("M"), 40, 56
@@ -345,7 +351,7 @@ class Visuals:
         img.save(path)
         print(f"[viz] {path}")
 
-    def order_tokens(self, stats: dict) -> None:
+    def order_tokens(self, stats: dict, scope: str) -> None:
         means = {tok: float(np.mean(v)) for tok, v in stats.items() if len(v) >= self.args.min_count}
         if len(means) < 4:
             print(f"[viz] skip order_tokens: too few tokens seen {self.args.min_count}+ times; raise --order-samples")
@@ -355,7 +361,7 @@ class Visuals:
         groups = (("Written first", ranked[:k]), ("Written last", ranked[-k:][::-1]))
 
         fig = self.figure("Which words get written first?",
-                          f"when each word is committed, averaged over {self.args.order_samples} stories")
+                          f"when each word is committed {scope}, averaged over {self.args.order_samples} stories")
         for j, (label, items) in enumerate(groups):
             ax = fig.add_axes([0.21 + j * 0.46, 0.11, 0.27, 0.71])
             names = [token_label(tok) for tok, _ in items][::-1]
@@ -378,7 +384,6 @@ class Visuals:
             f"confidence:{d.temperature}:{d.top_p}:{block}",
             f"confidence:0.7:0.9:{block}",
             f"confidence:1.0:1.0:{block}",
-            f"confidence:{d.temperature}:{d.top_p}:0",
             "ancestral:1.0:1.0",
             f"ancestral:{d.temperature}:{d.top_p}",
         ]
@@ -434,7 +439,7 @@ class Visuals:
             ax.set_ylabel(f"{self.args.judge} perplexity (more fluent ↓)")
             ax.xaxis.set_major_formatter(percent)
             ax.set_xlim(0, max(rep.max() * 1.6, 1))
-            ax.set_ylim(0, ppl.max() * 1.2)
+            ax.set_ylim(0, np.nanmax(ppl) * 1.2)
         else:
             fig = self.figure("Picking a sampler", f"{self.args.samples} stories per setting, same seeds · lower is better")
             ax = fig.add_axes([0.36, 0.12, 0.58, 0.72])
@@ -494,6 +499,16 @@ def reveal_steps(trajectory: list[torch.Tensor], mask_id: int) -> torch.Tensor:
     return torch.where(revealed.any(0), revealed.long().argmax(0), last)
 
 
+def relative_order(steps: torch.Tensor, n: int, block: int | None) -> list[float]:
+    s = steps[:n].float()
+    rel = torch.zeros(n)
+    size = block or n
+    for b0 in range(0, n, size):
+        seg = s[b0 : b0 + size]
+        rel[b0 : b0 + size] = (seg - seg.min()) / (seg.max() - seg.min()).clamp_min(1)
+    return rel.tolist()
+
+
 def repeated_ngram_rate(text: str, n: int = 4) -> float:
     words = re.findall(r"\w+|[^\w\s]", text.lower())
     grams = [tuple(words[i : i + n]) for i in range(len(words) - n + 1)]
@@ -534,7 +549,7 @@ def judge_perplexity(texts: list[str], model, tokenizer, device) -> float:
         loss = model(ids, labels=ids).loss.item()
         nll += loss * (ids.shape[1] - 1)
         count += ids.shape[1] - 1
-    return math.exp(nll / max(count, 1))
+    return math.exp(nll / count) if count else float("nan")
 
 
 def token_label(token: str) -> str:
